@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Leave Encashment Calculator</title>
+<meta name="claude:search" content="A leave calculator. Enter your opening leave balance and leaves taken or current balance, pick your location, and it shows lapse, encashment, carry forward and next year's opening balance. Looks like a clean card-style form with result tiles.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f5f6f8;--card:#fff;--text:#1b1f27;--mute:#6a7281;--line:#dfe3ea;--accent:#2f5bd8;--lapse:#c2410c;--enc:#15803d;--cf:#2f5bd8}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14161b;--card:#1d2027;--text:#eceef2;--mute:#9aa2b1;--line:#2d323c;--accent:#7b9cff;--lapse:#fb923c;--enc:#4ade80;--cf:#7b9cff;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14161b;--card:#1d2027;--text:#eceef2;--mute:#9aa2b1;--line:#2d323c;--accent:#7b9cff;--lapse:#fb923c;--enc:#4ade80;--cf:#7b9cff;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.35rem;margin:0 0 4px}
+p.sub{color:var(--mute);margin:0 0 16px;font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:.8rem;color:var(--mute);margin:12px 0 5px}
+label:first-child{margin-top:0}
+input,select{width:100%;padding:11px 12px;font-size:1rem;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font-size:.88rem;cursor:pointer}
+.seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
+.tile small{display:block;color:var(--mute);font-size:.75rem}
+.tile b{font-size:1.7rem;font-variant-numeric:tabular-nums}
+.t-lapse b{color:var(--lapse)}.t-enc b{color:var(--enc)}.t-cf b{color:var(--cf)}
+.wide{grid-column:span 2}
+.steps{font-size:.82rem;color:var(--mute);margin:12px 0 0;padding:0;list-style:none}
+.steps li{padding:3px 0}
+.note{font-size:.78rem;color:var(--mute)}
+.warn{color:var(--lapse);font-size:.85rem;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Leave Encashment Calculator</h1>
+<p class="sub">Year-end lapse, encashment and carry forward, based on the company policy table.</p>
+
+<div class="card">
+  <label>Working location</label>
+  <div class="seg" id="loc">
+    <button data-v="27" class="on">Sales / Branch<br><small>27 leaves/yr</small></button>
+    <button data-v="21">Head Office<br><small>21 leaves/yr</small></button>
+  </div>
+
+  <label>Service in this year</label>
+  <div class="seg" id="svc">
+    <button data-v="1" class="on">Full year</button>
+    <button data-v="0.5">Joined mid-year (half credit)</button>
+  </div>
+
+  <div class="row2">
+    <div>
+      <label for="open">Opening balance (1 Jan)</label>
+      <input id="open" type="number" step="0.5" inputmode="decimal" placeholder="e.g. 20">
+    </div>
+    <div>
+      <label for="val" id="vallabel">Leaves availed this year</label>
+      <input id="val" type="number" step="0.5" inputmode="decimal" placeholder="e.g. 8">
+    </div>
+  </div>
+
+  <label>I know my…</label>
+  <div class="seg" id="mode">
+    <button data-v="availed" class="on">Leaves availed</button>
+    <button data-v="balance">Current balance</button>
+  </div>
+  <div class="note" id="credline" style="margin-top:10px"></div>
+</div>
+
+<div class="card" id="out" hidden>
+  <div class="grid">
+    <div class="tile t-lapse"><small>Will lapse</small><b id="rLapse">0</b></div>
+    <div class="tile t-enc"><small>Encash</small><b id="rEnc">0</b></div>
+    <div class="tile t-cf"><small>Carry forward</small><b id="rCf">0</b></div>
+    <div class="tile"><small>Opening balance next 1 Jan</small><b id="rNext">0</b></div>
+  </div>
+  <ul class="steps" id="steps"></ul>
+  <div class="warn" id="warn"></div>
+</div>
+
+<p class="note">Rules used (derived from the table): leaves credited this year minus leaves availed = remaining credited. Anything above 15 (7.5 for half year) lapses. Of the rest, up to 5 carry forward, subject to a 45-leave cap on the opening balance, and the remainder is encashed. If availed leaves exceed the credit, the shortfall is deducted from the balance with nothing lapsed or encashed. Please confirm with HR for edge cases.</p>
+</main>
+<script>
+const st={loc:27,svc:1,mode:'availed'};
+const $=id=>document.getElementById(id);
+const fmt=n=>(Math.round(n*100)/100).toString();
+function seg(id,key,num){
+  $(id).addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    [...$(id).children].forEach(x=>x.classList.toggle('on',x===b));
+    st[key]=num?Number(b.dataset.v):b.dataset.v;
+    if(key==='mode'){$('vallabel').textContent=st.mode==='availed'?'Leaves availed this year':'Current balance (opening + credited − availed)';}
+    calc();
+  });
+}
+seg('loc','loc',true);seg('svc','svc',true);seg('mode','mode',false);
+$('open').addEventListener('input',calc);$('val').addEventListener('input',calc);
+function calc(){
+  const credit=st.loc*st.svc, cap=15*st.svc, CF_MAX=5, OPEN_MAX=45;
+  $('credline').textContent='Leaves credited this year: '+fmt(credit)+' · Lapse limit on remaining credit: '+fmt(cap);
+  const o=parseFloat($('open').value), v=parseFloat($('val').value);
+  if(isNaN(o)||isNaN(v)){$('out').hidden=true;return;}
+  const A=st.mode==='availed'?v:(o+credit-v);
+  const R=credit-A;
+  const lapse=Math.max(0,R-cap);
+  const bal=Math.min(R,cap);
+  let cf,enc;
+  if(bal<=0){cf=bal;enc=0;}
+  else{cf=Math.max(0,Math.min(CF_MAX,OPEN_MAX-o,bal));enc=bal-cf;}
+  const next=o+cf;
+  $('rLapse').textContent=fmt(lapse);$('rEnc').textContent=fmt(enc);
+  $('rCf').textContent=fmt(cf);$('rNext').textContent=fmt(next);
+  $('steps').innerHTML=
+   '<li>Leaves availed: '+fmt(A)+'</li>'+
+   '<li>Remaining credited = '+fmt(credit)+' − '+fmt(A)+' = '+fmt(R)+'</li>'+
+   '<li>Balance after lapse = '+fmt(bal)+'</li>'+
+   '<li>Next opening = '+fmt(o)+' + '+fmt(cf)+' = '+fmt(next)+'</li>';
+  $('warn').textContent=A<0?'Check your inputs: the availed leaves work out negative.':(R<0?'You have availed more than credited this year; the excess comes off your opening balance.':'');
+  $('out').hidden=false;
+}
+calc();
+</script>
+</body>
+</html>
